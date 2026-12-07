@@ -901,6 +901,23 @@ async function renderSettings() {
       </ol>
     </section>
 
+    <section class="panel" aria-labelledby="s-awake">
+      <div><h2 id="s-awake">Wake up for Gemini</h2><p class="small muted" style="margin:4px 0 0">Render’s free plan puts Job Desk to sleep after 15 minutes without visitors, and waking takes about a minute, so Gemini’s calls can time out. A sleeping app can’t wake itself, so Job Desk adds a small scheduled job to your <b>${esc(d.dataRepo || 'data')}</b> repo on GitHub that opens Job Desk at your chosen time. Job Desk then stays awake for the window you pick.</p></div>
+      <div class="field" role="radiogroup" aria-label="Wake-up mode" style="gap:8px">
+        <label class="check"><input type="radio" name="wmode" value="off" ${d.wake.mode === 'off' ? 'checked' : ''}><span>Sleep normally</span></label>
+        <label class="check"><input type="radio" name="wmode" value="window" ${d.wake.mode === 'window' ? 'checked' : ''} ${d.githubStorage ? '' : 'disabled'}><span>Wake up every day at a set time${d.githubStorage ? '' : ' <span class="small muted">(needs GitHub storage)</span>'}</span></label>
+        <label class="check"><input type="radio" name="wmode" value="always" ${d.wake.mode === 'always' ? 'checked' : ''}><span>Stay awake all the time <span class="small muted">· uses about 720–744 of Render’s 750 free hours a month; only if Job Desk is your only free web service</span></span></label>
+      </div>
+      <div class="row" id="w-window" ${d.wake.mode === 'window' ? '' : 'hidden'}>
+        <div class="field"><label for="w-time">Wake up at (your time)</label><input id="w-time" class="input" type="time" value="${esc(d.wake.time)}" style="width:160px"></div>
+        <div class="field"><label for="w-min">Then stay awake for</label><select id="w-min" class="select" style="width:180px">
+          ${[[30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours']].map(([v, l]) => `<option value="${v}" ${v === d.wake.minutes ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      </div>
+      <span class="small muted" id="w-hint" ${d.wake.mode === 'window' ? '' : 'hidden'}>GitHub sometimes starts scheduled jobs a few minutes late. Set this about 15 minutes before your Gemini task runs.</span>
+      <div class="row"><button class="btn primary" id="w-save">Save wake-up</button>
+        ${d.wake.status ? `<span class="small" style="color:${d.wake.status.ok ? 'var(--ok-fg)' : 'var(--danger)'}">${esc(d.wake.status.message)}</span>` : ''}</div>
+    </section>
+
     <section class="panel" aria-labelledby="s-dup">
       <h2 id="s-dup">Duplicates &amp; cleanup</h2>
       <div class="check"><input type="checkbox" id="s-cross" ${s.crossSiteMatch ? 'checked' : ''}><label for="s-cross"><b style="font-weight:500">Also catch the same job posted on another site</b><br><span class="small muted">Same company and title within the cleanup window. The extra link is added to the existing job. Links are always checked.</span></label></div>
@@ -954,6 +971,18 @@ function wireSettings() {
   if (tn) tn.onclick = async () => {
     if (tn.textContent.includes('Regenerate') && !confirm('Make a new token? Anything using the old one stops working until you update it.')) return;
     try { const r = await api('POST', '/api/settings/token'); newTokenShown = r.token; await renderSettings(); newTokenShown = null; } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll('input[name="wmode"]').forEach((r) => {
+    r.onchange = () => { const w = r.value === 'window'; $('w-window').hidden = !w; $('w-hint').hidden = !w; };
+  });
+  $('w-save').onclick = async () => {
+    const mode = document.querySelector('input[name="wmode"]:checked')?.value || 'off';
+    const btn = $('w-save'); btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      const r = await api('POST', '/api/settings/wake', { mode, time: $('w-time').value, minutes: Number($('w-min').value), tzOffset: -new Date().getTimezoneOffset() });
+      await renderSettings();
+      toast(r.wake.status?.ok ? 'Wake-up saved' : 'Could not save the wake-up. See the message in Settings.');
+    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Save wake-up'; }
   };
   const mn = $('s-mcp-new');
   if (mn) mn.onclick = async () => {

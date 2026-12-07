@@ -17,7 +17,13 @@ export const DEFAULT_SETTINGS = {
   ingestTokenCreatedAt: null,
   mcpSecretHash: null,
   mcpSecretLast4: null,
-  mcpCreatedAt: null
+  mcpCreatedAt: null,
+  keepAwake: false,          // old switch, kept so older data still loads (maps to wakeMode 'always')
+  wakeMode: 'off',           // off | window | always
+  wakeTime: '21:55',         // HH:MM, in the user's time zone
+  wakeMinutes: 60,           // how long to stay awake after the wake-up time
+  wakeTzOffset: 330,         // minutes east of UTC (India = +5:30)
+  wakeStatus: null           // { ok, message, at }
 };
 
 function emptyDb() {
@@ -38,16 +44,17 @@ export let db = emptyDb();
 function normalize(raw) {
   const d = Object.assign(emptyDb(), raw || {});
   d.settings = Object.assign({ ...DEFAULT_SETTINGS }, d.settings || {});
+  if (d.settings.keepAwake && d.settings.wakeMode === 'off') d.settings.wakeMode = 'always';
   for (const k of ['jobs', 'blocked', 'users', 'sessions', 'ingestLog']) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.stats || !d.stats.codes) d.stats = { codes: { month: '', count: 0 } };
   return d;
 }
 
 // ---------------- GitHub backend ----------------
-const GH = 'https://api.github.com';
+const GH = process.env.GITHUB_API_URL || 'https://api.github.com';
 let ghSha = null;
 
-async function gh(method, url, body, accept = 'application/vnd.github+json') {
+export async function gh(method, url, body, accept = 'application/vnd.github+json') {
   const res = await fetch(GH + url, {
     method,
     headers: {

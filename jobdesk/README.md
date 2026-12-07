@@ -79,7 +79,7 @@ The app needs permission to write its data file to your repo.
 1. GitHub → your avatar → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. **Token name:** `jobdesk-data`. **Expiration:** as long as you're comfortable with (when it expires, make a new one and update it on Render).
 3. **Repository access:** *Only select repositories* → pick your `jobdesk` repo.
-4. **Permissions → Repository permissions → Contents: Read and write.** Nothing else is needed.
+4. **Permissions → Repository permissions → Contents: Read and write.** If you want the daily wake-up (see "Wake up for Gemini" below), also add **Workflows: Read and write**.
 5. **Generate token** and copy it (it starts with `github_pat_`). You'll paste it into Render as `GITHUB_TOKEN`.
 
 The app creates the `data` branch and the `jobdesk.json` file the first time it starts.
@@ -141,7 +141,7 @@ Render's free plan blocks the normal email ports, so the app sends login codes t
 
 > There's also a `render.yaml` in the repo. If you prefer, use **New + → Blueprint** and Render reads the settings from it. It still asks you to paste the secret values.
 
-**About the free plan:** the app goes to sleep after 15 minutes without visitors. The next visit takes about a minute while it wakes, then it's quick again. Your data is safe because it was saved to GitHub before it slept.
+**About the free plan:** the app goes to sleep after 15 minutes without visitors. To have it awake when Gemini runs, see **Wake up for Gemini** in section 7. The next visit takes about a minute while it wakes, then it's quick again. Your data is safe because it was saved to GitHub before it slept.
 
 ---
 
@@ -170,6 +170,16 @@ Setup:
 2. On a computer, open **gemini.google.com → Settings → Connected Apps**. Under **Custom apps**, click **Add a custom app**, paste the link, press **Next**. No sign-in is needed. (Custom apps need a personal Google account with Gemini Apps activity on.)
 3. Add the text from `integrations/gemini-connector-prompt.md` to your scheduled task.
 4. Run the task once by hand. In Job Desk, **Settings → Recent pushes** shows a row marked **Gemini**, and the jobs appear under **Today**.
+
+#### Wake up for Gemini
+
+Render's free plan puts Job Desk to sleep after 15 minutes without visitors, and waking takes about a minute, so Gemini's first call can time out. A sleeping app can't wake itself, so Job Desk can add a small scheduled GitHub job to your data repo that opens Job Desk every day at a time you choose. Job Desk then stays awake for a window (30 minutes to 3 hours).
+
+1. Edit your GitHub token (section 3) and add **Workflows: Read and write** for the data repo. Without it GitHub refuses, and Settings tells you so.
+2. Job Desk → **Settings → Wake up for Gemini** → **Wake up every day at a set time**. Pick the time (your local time) and how long to stay awake, then **Save wake-up**.
+3. It writes `.github/workflows/jobdesk-wake.yml` to your data repo's main branch. To test it now: data repo → **Actions → Wake Job Desk → Run workflow**.
+
+GitHub sometimes starts scheduled jobs a few minutes late, so set the wake-up about 15 minutes before your Gemini task. Each run takes a few seconds of GitHub Actions time (private repos get a free monthly allowance). Choosing **Sleep normally** removes the file again. There's also **Stay awake all the time**, which uses about 720–744 of Render's 750 free hours a month, so use it only if Job Desk is your only free web service on Render.
 
 Anyone with the connector link can **add** jobs, but can't read your list or sign in. If it leaks, click **Regenerate** (the old link stops working) and update it in Gemini, or **Turn off**.
 

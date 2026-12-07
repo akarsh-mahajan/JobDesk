@@ -8,6 +8,7 @@ import {
   signOut, signOutAll, signOutEmail, newIngestToken, checkIngestToken, newMcpSecret, removeMcpSecret
 } from './auth.js';
 import { mountMcp } from './mcp.js';
+import { syncWakeWorkflow, startKeepAwake, inWakeWindow } from './wake.js';
 import {
   ingestJobs, logIngest, runCleanup, applyUpdate, deleteJobNow, buildJob, applyInitialState,
   findDuplicate, isKept
@@ -352,7 +353,11 @@ app.get('/api/settings', requireRole('owner'), (req, res) => {
     codes: db.stats.codes,
     emailjsConfigured: emailjsConfigured(),
     storage: config.storage === 'github' ? `GitHub: ${config.github.repo} (branch ${config.github.branch})` : `Local file: ${config.localDataFile}`,
-    blockedCount: db.blocked.length
+    blockedCount: db.blocked.length,
+    appUrlSet: !!config.appUrl,
+    githubStorage: config.storage === 'github',
+    dataRepo: config.github.repo,
+    wake: { mode: s.wakeMode, time: s.wakeTime, minutes: s.wakeMinutes, status: s.wakeStatus }
   });
 });
 
@@ -363,6 +368,7 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
   if ('trashHours' in b) s.trashHours = clamp(b.trashHours, 1, 24 * 30, 48);
   if ('blockDays' in b) s.blockDays = clamp(b.blockDays, 0, 365, 30);
   if ('crossSiteMatch' in b) s.crossSiteMatch = !!b.crossSiteMatch;
+
   markDirty();
   res.json({ settings: publicSettings() });
 });
@@ -410,6 +416,20 @@ app.post('/api/settings/token', requireRole('owner'), (req, res) => {
   res.json({ token: newIngestToken() });
 });
 
+app.post('/api/settings/wake', requireRole('owner'), wrap(async (req, res) => {
+  const b = req.body || {}; const s = db.settings;
+  if (['off', 'window', 'always'].includes(b.mode)) s.wakeMode = b.mode;
+  if (/^\d{1,2}:\d{2}$/.test(b.time || '')) s.wakeTime = b.time.padStart(5, '0');
+  if (b.minutes != null) s.wakeMinutes = clamp(b.minutes, 15, 600, 60);
+  if (b.tzOffset != null) s.wakeTzOffset = clamp(b.tzOffset, -720, 840, 330);
+  s.keepAwake = s.wakeMode === 'always';
+  markDirty();
+  let status;
+  try { status = await syncWakeWorkflow(); }
+  catch (e) { status = s.wakeStatus = { ok: false, message: e.message, at: now() }; markDirty(); }
+  res.json({ wake: { mode: s.wakeMode, time: s.wakeTime, minutes: s.wakeMinutes, status } });
+}));
+
 app.post('/api/settings/mcp', requireRole('owner'), (req, res) => {
   const base = (config.appUrl || `${req.protocol}://${req.get('host')}`) + '/mcp/';
   res.json({ url: base + newMcpSecret() });
@@ -440,6 +460,8 @@ async function start() {
     console.error('[store] could not load data:', e.message);
   }
   setInterval(() => { if (!bootError) runCleanup(); }, 60 * 60 * 1000).unref();
+  startKeepAwake(() => !!bootError);
+  if (!bootError && inWakeWindow()) console.log('[wake] started inside the daily wake window');
   const server = app.listen(config.port, () => console.log(`JobDesk running on port ${config.port} (storage: ${config.storage})`));
   const stop = async (sig) => {
     console.log(`[server] ${sig}: saving and shutting down`);

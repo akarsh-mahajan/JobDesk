@@ -29,3 +29,21 @@ test('fingerprint normalises company suffixes and title shorthands', () => {
   assert.equal(fingerprint('Acme', 'SDE II'), fingerprint('Acme Inc', 'Software Development Engineer 2'));
   assert.notEqual(fingerprint('Acme', 'Backend Engineer'), fingerprint('Acme', 'Frontend Engineer'));
 });
+
+test('wake-up time converts to a UTC cron line', async () => {
+  const { cronFor } = await import('../server/wake.js');
+  assert.equal(cronFor('21:55', 330), '25 16 * * *');
+  assert.equal(cronFor('03:00', 330), '30 21 * * *');
+  assert.equal(cronFor('00:10', 330), '40 18 * * *');
+});
+
+test('wake window includes the minutes after the wake-up time, across midnight too', async () => {
+  const { inWakeWindow } = await import('../server/wake.js');
+  const { db } = await import('../server/store.js');
+  Object.assign(db.settings, { wakeMode: 'window', wakeTime: '23:30', wakeMinutes: 60, wakeTzOffset: 330 });
+  const ist = (h, m) => Date.UTC(2026, 11, 8, h, m) - 330 * 60000; // that wall-clock time in India
+  assert.equal(inWakeWindow(ist(23, 45)), true);
+  assert.equal(inWakeWindow(ist(0, 20)), true);
+  assert.equal(inWakeWindow(ist(0, 35)), false);
+  assert.equal(inWakeWindow(ist(23, 20)), false);
+});
