@@ -1,0 +1,24 @@
+{
+  "_help": "Edit this file to describe what you're looking for. The daily GitHub Action reads it. See README → 'Daily job search'.",
+
+  "roles": ["Backend Engineer", "Full-Stack Engineer", "Software Engineer II"],
+  "locations": ["Bengaluru", "Hyderabad", "Pune", "Remote (India)"],
+  "experience": "3-5 years",
+  "skills": ["Node.js", "TypeScript", "React", "PostgreSQL", "AWS"],
+  "postedWithinDays": 2,
+  "jobsPerRun": 20,
+  "excludeCompanies": [],
+  "preferredSites": ["linkedin.com/jobs", "naukri.com", "wellfound.com", "instahyre.com", "company careers pages"],
+
+  "me": {
+    "name": "[YOUR NAME]",
+    "headline": "[e.g. Backend engineer, 4 years, Node.js and AWS]",
+    "highlights": [
+      "[One achievement with a number, e.g. cut API latency 40%]",
+      "[Another relevant achievement]"
+    ],
+    "links": "[LinkedIn URL] · [Portfolio/GitHub URL]",
+    "phone": "[PHONE]"
+  },
+  "emailStyle": "Short (under 120 words), warm, specific to the role, no buzzwords, ends with a clear ask for a quick chat."
+}

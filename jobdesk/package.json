@@ -1,0 +1,20 @@
+{
+  "name": "jobdesk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal job-search tracker: daily job pushes, triage, hiring pipeline, Hunter email lookups.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/dedupe.test.js",
+    "daily-search": "node scripts/daily-search.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
