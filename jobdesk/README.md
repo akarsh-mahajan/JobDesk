@@ -218,6 +218,11 @@ In the app, open any job. The **People** panel offers:
 - **List people at this company:** pick a department (HR, Engineering…) and how many (1, 3 or 5). About 1 credit per email found.
 - **Verify:** checks whether an email is real. About 0.5 credit.
 
+Every contact's email has a label: **Verified**, **Hunter**, **Guessed** (Gemini built it from a name pattern), **Unchecked**, or **Invalid**. On a job's page:
+- **Fix with Hunter / Find with Hunter** looks up that person's real email by their name and replaces a wrong one (the old one is shown as "Was …").
+- **Check all with Hunter** does that for every unchecked contact on the job.
+- **Edit email** lets you type one in yourself.
+
 Your remaining credits show at the top of the board. Hunter's free plan has 50 credits a month, so it's best to look people up only for jobs you actually want.
 
 ---

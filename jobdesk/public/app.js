@@ -62,6 +62,19 @@ function stageDateSort(v) {
   const t = Date.parse(v);
   return Number.isFinite(t) ? t : Infinity - 1;
 }
+const VERIFY_LABEL = { valid: 'Verified', invalid: 'Invalid', accept_all: 'Catch-all', webmail: 'Webmail', disposable: 'Disposable', unknown: 'Unconfirmed' };
+const isChecked = (c) => c.emailSource === 'hunter' || c.verify === 'valid';
+const needsCheck = (c) => !isChecked(c) && (c.email || (c.name || '').includes(' '));
+function emailBadge(c) {
+  if (!c.email) return '';
+  if (c.verify === 'valid') return '<span class="badge b-ok">Verified</span>';
+  if (c.verify === 'invalid') return '<span class="badge b-bad">Invalid</span>';
+  if (c.emailSource === 'guessed') return '<span class="badge b-bad">Guessed</span>';
+  if (c.verify) return `<span class="badge b-manual">${esc(VERIFY_LABEL[c.verify] || c.verify)}</span>`;
+  if (c.emailSource === 'hunter') return '<span class="badge b-ok">Hunter</span>';
+  if (c.emailSource === 'manual') return '<span class="badge b-manual">Added by you</span>';
+  return '<span class="badge b-manual">Unchecked</span>';
+}
 const isKept = (j) => j.starred || j.sourceType === 'manual' || j.status !== 'new';
 const icon = {
   star: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
@@ -374,7 +387,7 @@ function card(j) {
     ? `<div class="when">${icon.cal}${j.stageDate ? esc(stageDateText(j.stageDate)) : '<span class="muted" style="font-weight:400">No date yet · add it in the job</span>'}</div>` : '';
   const contacts = (j.contacts || []).slice(0, 3).map((c) => `<div class="contact">
       ${c.name ? `<b style="font-weight:600">${esc(c.name)}</b>` : ''}${c.role ? `<span class="muted">${esc(c.role)}</span>` : ''}
-      ${c.email ? `<span class="mono">${esc(c.email)}</span>` : ''}${c.confidence != null ? `<span class="conf">${esc(c.confidence)}%</span>` : ''}</div>`).join('');
+      ${c.email ? `<span class="mono">${esc(c.email)}</span>${emailBadge(c)}` : '<span class="small muted">no email yet</span>'}${c.confidence != null && isChecked(c) ? `<span class="conf">${esc(c.confidence)}%</span>` : ''}</div>`).join('');
   const more = (j.contacts || []).length > 3 ? `<span class="small muted" style="align-self:center">+${j.contacts.length - 3} more</span>` : '';
   let actions = '';
   if (canEdit()) {
@@ -654,15 +667,20 @@ function renderJob(id, keepScroll) {
 
       <aside class="col-side">
         <section class="panel" aria-labelledby="pp-h">
-          <h2 id="pp-h">People</h2>
+          <div class="row" style="justify-content:space-between"><h2 id="pp-h">People</h2>
+            ${ed && S.hunterConfigured && (j.contacts || []).some(needsCheck) ? `<button class="btn sm" id="h-checkall">Check all with Hunter</button>` : ''}</div>
+          ${ed && S.hunterConfigured && (j.contacts || []).some(needsCheck) ? `<span class="small muted" style="margin-top:-8px">${(j.contacts || []).filter(needsCheck).length} email${(j.contacts || []).filter(needsCheck).length > 1 ? 's' : ''} not checked yet. Hunter finds each person’s real email by name (about 1 credit each, nothing if not found).</span>` : ''}
           ${(j.contacts || []).length ? j.contacts.map((c, i) => `<div class="person">
             <div class="person-top"><b style="font-size:14px">${esc(c.name || c.email)}</b>
-              <span class="row" style="gap:6px">${c.draft ? '<span class="badge b-mail">Draft</span>' : ''}${c.verify ? `<span class="badge ${c.verify === 'valid' ? 'b-ok' : c.verify === 'invalid' ? 'b-closed' : 'b-manual'}">${esc(c.verify)}</span>` : ''}${c.confidence != null ? `<span class="small" style="color:var(--ok-fg);font-weight:600">${esc(c.confidence)}%</span>` : ''}</span></div>
+              <span class="row" style="gap:6px">${c.draft ? '<span class="badge b-mail">Draft</span>' : ''}${emailBadge(c)}${c.confidence != null && isChecked(c) ? `<span class="small" style="color:var(--ok-fg);font-weight:600">${esc(c.confidence)}%</span>` : ''}</span></div>
             ${c.role ? `<span class="small muted">${esc(c.role)}</span>` : ''}
-            ${c.email ? `<span class="mono">${esc(c.email)}</span>` : ''}
+            ${c.email ? `<span class="mono">${esc(c.email)}</span>` : '<span class="small muted">No email yet</span>'}
+            ${c.previousEmail && c.previousEmail !== c.email ? `<span class="small muted">Was ${esc(c.previousEmail)}</span>` : ''}
             ${ed ? `<div class="row" style="margin-top:4px">
-              ${c.email ? `<button class="btn sm" data-act="copy" data-text="${esc(c.email)}">Copy email</button>` : ''}
-              ${c.email && S.hunterConfigured ? `<button class="btn sm" data-verify="${esc(c.email)}">Verify · 0.5 credit</button>` : ''}
+              ${c.email ? `<button class="btn sm" data-act="copy" data-text="${esc(c.email)}">Copy</button>` : ''}
+              ${S.hunterConfigured && (c.name || '').includes(' ') && !isChecked(c) ? `<button class="btn sm" data-hfix="${i}">${c.email ? 'Fix with Hunter' : 'Find with Hunter'}</button>` : ''}
+              ${S.hunterConfigured && c.email && !c.verify ? `<button class="btn sm" data-hverify="${i}">Verify</button>` : ''}
+              <button class="btn sm" data-editcontact="${i}">Edit email</button>
               <button class="btn sm red" data-delcontact="${i}">Remove</button></div>` : ''}
           </div>`).join('') : '<p class="muted small" style="margin:0">No contacts yet.</p>'}
           ${ed ? `<details><summary style="cursor:pointer;font-size:13px;font-weight:600">Add a contact yourself</summary>
@@ -745,10 +763,36 @@ function wireJob(j) {
       try { const { job } = await api('DELETE', `/api/jobs/${j.id}/contacts/${b.dataset.delcontact}`); replaceJob(job); renderJob(j.id, true); } catch (err) { toast(err.message); }
     };
   });
-  document.querySelectorAll('[data-verify]').forEach((b) => {
+  const hunterBtn = async (b, url, busy, done) => {
+    const label = b.textContent; b.disabled = true; b.textContent = busy;
+    try { const r = await api('POST', url); replaceJob(r.job); renderJob(j.id, true); done(r); loadHunter(true); }
+    catch (err) { toast(err.message); b.disabled = false; b.textContent = label; }
+  };
+  document.querySelectorAll('[data-hfix]').forEach((b) => {
+    b.onclick = () => hunterBtn(b, `/api/jobs/${j.id}/contacts/${b.dataset.hfix}/hunter`, 'Searching…', (r) => toast(r.outcome.text));
+  });
+  document.querySelectorAll('[data-hverify]').forEach((b) => {
+    b.onclick = () => hunterBtn(b, `/api/jobs/${j.id}/contacts/${b.dataset.hverify}/hunter?mode=verify`, 'Checking…', (r) => toast(r.outcome.text));
+  });
+  const ca = $('h-checkall');
+  if (ca) ca.onclick = () => {
+    const n = (j.contacts || []).filter(needsCheck).length;
+    if (!confirm(`Check ${n} email${n > 1 ? 's' : ''} with Hunter? Uses up to about ${n} credit${n > 1 ? 's' : ''}.`)) return;
+    hunterBtn(ca, `/api/jobs/${j.id}/hunter/check-all`, 'Checking…', (r) => {
+      const c = r.counts; const parts = [];
+      if (c.replaced) parts.push(`${c.replaced} corrected`); if (c.found) parts.push(`${c.found} found`);
+      if (c.confirmed) parts.push(`${c.confirmed} confirmed`); if (c.verified) parts.push(`${c.verified} checked`);
+      if (c.not_found) parts.push(`${c.not_found} not found`);
+      toast((parts.join(' · ') || 'Nothing to check') + (c.stopped ? ` · stopped: ${c.stopped}` : ''));
+    });
+  };
+  document.querySelectorAll('[data-editcontact]').forEach((b) => {
     b.onclick = async () => {
-      b.disabled = true; b.textContent = 'Checking…';
-      try { const { job } = await api('POST', `/api/jobs/${j.id}/hunter/verify`, { email: b.dataset.verify }); replaceJob(job); renderJob(j.id, true); loadHunter(true); } catch (err) { toast(err.message); b.disabled = false; b.textContent = 'Verify'; }
+      const c = j.contacts[Number(b.dataset.editcontact)];
+      const email = prompt(`Email for ${c.name || 'this contact'}:`, c.email || '');
+      if (email === null) return;
+      try { const { job } = await api('PATCH', `/api/jobs/${j.id}/contacts/${b.dataset.editcontact}`, { email: email.trim() }); replaceJob(job); renderJob(j.id, true); toast('Email updated'); }
+      catch (err) { toast(err.message); }
     };
   });
   const hf = $('h-find');
@@ -938,4 +982,27 @@ function wireSettings() {
     return;
   }
   route();
+  setInterval(refreshIfIdle, 60000);
 })();
+
+// Jobs added by Gemini or the daily run appear without a manual reload.
+let refreshing = false;
+async function refreshIfIdle() {
+  if (!S.me || refreshing || document.hidden) return;
+  if (document.querySelector('.overlay') || S.menu) return;
+  const active = document.activeElement;
+  if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && active.id !== 'q') return;
+  refreshing = true;
+  try {
+    const before = S.jobs.length;
+    await loadState();
+    if (document.getElementById('list')) {
+      renderList();
+      const added = S.jobs.length - before;
+      if (added > 0) toast(`${added} new job${added > 1 ? 's' : ''} arrived`);
+    }
+  } catch { /* offline or signed out: ignore */ }
+  refreshing = false;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshIfIdle(); });
+window.addEventListener('focus', refreshIfIdle);

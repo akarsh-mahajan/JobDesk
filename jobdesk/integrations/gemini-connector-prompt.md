@@ -17,8 +17,11 @@ USING JOB DESK (my job tracker, connected as an app):
    - title, company, location, url (the direct posting link), source (Greenhouse, Lever, LinkedIn, company site…)
    - domain (company website, like acme.com)
    - description: the pay range you found and one line about the role
-   - contacts: for each person: name, role, email (only if Hunter found it, otherwise leave it empty; never guess),
-     confidence (Hunter's score), and draft: { subject, body } with the email you wrote for that person
+   - contacts: for each person: name, role, email, emailSource, confidence (Hunter's score), and
+     draft: { subject, body } with the email you wrote for that person.
+     emailSource must be honest: "hunter" only if the Hunter tool returned that email, "website" if it was published
+     online, "guessed" if you built it from a name pattern. If Hunter isn't working, leave email empty: Job Desk can
+     find it with its own Hunter access. Always include the person's full name.
 
 4. After `add_jobs`, reply with its summary line (how many were added and skipped) and a short list of the jobs.
    You don't need to repeat the full drafts in the chat.

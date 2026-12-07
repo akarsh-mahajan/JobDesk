@@ -12,7 +12,12 @@ const contactSchema = {
   properties: {
     name: { type: 'string', description: 'Full name' },
     role: { type: 'string', description: 'e.g. Technical Recruiter, Engineering Manager' },
-    email: { type: 'string', description: 'Email address. Leave empty if not found. Never guess.' },
+    email: { type: 'string', description: 'Email address, or empty if none was found. Job Desk can look it up with Hunter later.' },
+    emailSource: {
+      type: 'string',
+      enum: ['hunter', 'website', 'guessed'],
+      description: "How you got the email: 'hunter' if the Hunter tool returned it, 'website' if it was published online, 'guessed' if you built it from a name pattern. Be honest: guessed emails are shown to the user as unverified so they can check them."
+    },
     confidence: { type: 'number', description: 'Hunter score or confidence, 0-100' },
     draft: {
       type: 'object',
@@ -64,7 +69,8 @@ const TOOLS = [
     title: 'Add jobs to Job Desk',
     description:
       "Saves job openings into the user's Job Desk, where they appear under Today. Include every contact you found, " +
-      "each with their email (only if found, never guessed) and the cold email you wrote for them in contacts[].draft. " +
+      "each with their email and emailSource (say 'guessed' if Hunter did not return it), and the cold email you wrote for them in contacts[].draft. " +
+      'If Hunter is not working, still send every contact with their name and draft: Job Desk can find the emails with its own Hunter access. ' +
       'Duplicates are skipped automatically, so it is safe to send everything. Call this once at the end with all jobs.',
     inputSchema: {
       type: 'object',
@@ -89,12 +95,14 @@ function callTool(name, args) {
   if (name === 'check_jobs') {
     const results = checkJobs(jobs);
     const fresh = results.filter((r) => r.isNew).length;
+    console.log(`[connector] check_jobs: ${jobs.length} checked, ${fresh} new`);
     return toolResult({ summary: `${fresh} new, ${results.length - fresh} already in Job Desk (skip those).`, results });
   }
   if (name === 'add_jobs') {
     runCleanup();
     const r = ingestJobs(jobs, 'pipeline', 'Added by Gemini');
     logIngest({ ok: true, via: 'Gemini', received: r.received, added: r.added, duplicates: r.duplicates, errors: r.errors });
+    console.log(`[connector] add_jobs: ${r.received} received, ${r.added} added, ${r.duplicates} duplicates, ${r.errors} errors`);
     return toolResult({
       summary: `Saved to Job Desk: ${r.added} added, ${r.duplicates} duplicates skipped${r.errors ? `, ${r.errors} skipped for missing title or company` : ''}.`,
       ...r
@@ -111,6 +119,7 @@ function handle(msg) {
   switch (method) {
     case 'initialize': {
       const asked = params?.protocolVersion;
+      console.log(`[connector] ${params?.clientInfo?.name || 'a client'} connected`);
       return ok(id, {
         protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[1],
         capabilities: { tools: { listChanged: false } },
@@ -136,12 +145,13 @@ function handle(msg) {
 
 export function mountMcp(app) {
   app.post('/mcp/:secret', (req, res) => {
-    if (!checkMcpSecret(req.params.secret)) return res.status(404).json(err(null, -32001, 'Unknown connector link. Create one in Job Desk → Settings.'));
+    if (!checkMcpSecret(req.params.secret)) { console.warn('[connector] call with an unknown or old connector link (regenerated?)'); return res.status(404).json(err(null, -32001, 'Unknown connector link. Create one in Job Desk → Settings.')); }
     const body = req.body;
     if (Array.isArray(body)) {
       const out = body.map(handle).filter(Boolean);
       return out.length ? res.json(out) : res.status(202).end();
     }
+    if (body?.method === 'tools/call') console.log(`[connector] tool call: ${body.params?.name}`);
     const out = handle(body);
     if (!out) return res.status(202).end();
     res.json(out);

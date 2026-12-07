@@ -1,7 +1,7 @@
 // Hunter.io API calls. The key stays on the server.
 import { config } from './config.js';
 
-const BASE = 'https://api.hunter.io/v2';
+const BASE = process.env.HUNTER_BASE_URL || 'https://api.hunter.io/v2';
 let lastAccount = null;
 
 async function call(path, params) {

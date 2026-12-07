@@ -50,6 +50,7 @@ button:disabled { opacity: .55; cursor: default; }
 .b-closed { background: var(--closed-bg); color: var(--closed-fg); }
 .b-dark { background: var(--ink); color: #fff; }
 .b-manual { background: #F2F2EF; color: var(--muted); }
+.b-bad { background: #FDECEA; color: #A3271B; }
 
 /* layout */
 .shell { min-height: 100vh; display: flex; flex-wrap: wrap; align-items: flex-start; }

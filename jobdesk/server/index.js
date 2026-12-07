@@ -256,6 +256,81 @@ app.post('/api/jobs/:id/hunter/verify', requireRole('edit'), wrap(async (req, re
   res.json({ job: j });
 }));
 
+// Find (by name) or check one contact's email with Hunter, using Job Desk's own key.
+function contactDomain(j, c) {
+  if (j.domain) return j.domain;
+  const d = c.email && c.email.includes('@') ? c.email.split('@')[1] : '';
+  return d && !/^(gmail|yahoo|outlook|hotmail|live|icloud)\./.test(d) ? d : '';
+}
+
+async function hunterFixContact(j, c, verifyOnly = false) {
+  const name = (c.name || '').trim();
+  if (name.includes(' ') && !(verifyOnly && c.email)) {
+    const found = await hunter.findEmail({ domain: contactDomain(j, c), company: j.company, fullName: name });
+    if (found) {
+      const old = c.email;
+      if (found.domain && !j.domain) j.domain = found.domain;
+      Object.assign(c, { email: found.email, confidence: found.confidence, verify: found.verify, emailSource: 'hunter' });
+      if (!c.role && found.role) c.role = found.role;
+      if (old && old !== c.email) {
+        c.previousEmail = old;
+        if (j.draft && j.draft.to === old) j.draft.to = c.email;
+        return { result: 'replaced', text: `Hunter found ${c.email} for ${name} (was ${old})` };
+      }
+      return { result: old ? 'confirmed' : 'found', text: old ? `Hunter confirmed ${c.email}` : `Hunter found ${c.email} for ${name}` };
+    }
+  }
+  if (c.email) {
+    const r = await hunter.verifyEmail(c.email);
+    c.verify = r.status; if (r.score != null) c.confidence = r.score;
+    return { result: 'verified', text: `Hunter checked ${c.email}: ${r.status}` };
+  }
+  return { result: 'not_found', text: `Hunter found no email for ${name || 'this contact'}` };
+}
+
+const needsCheck = (c) => !(c.emailSource === 'hunter' || c.verify === 'valid') && (c.email || (c.name || '').includes(' '));
+
+app.post('/api/jobs/:id/contacts/:idx/hunter', requireRole('edit'), wrap(async (req, res) => {
+  const j = getJob(req, res); if (!j) return;
+  const c = j.contacts[Number(req.params.idx)];
+  if (!c) return res.status(404).json({ error: 'Contact not found.' });
+  const out = await hunterFixContact(j, c, req.query.mode === 'verify');
+  addActivity(j, out.text);
+  markDirty();
+  res.json({ job: j, outcome: out });
+}));
+
+app.post('/api/jobs/:id/hunter/check-all', requireRole('edit'), wrap(async (req, res) => {
+  const j = getJob(req, res); if (!j) return;
+  const counts = { found: 0, replaced: 0, confirmed: 0, verified: 0, not_found: 0 };
+  for (const c of j.contacts.filter(needsCheck)) {
+    try { const o = await hunterFixContact(j, c); counts[o.result]++; addActivity(j, o.text); }
+    catch (e) { if (e.status === 429 || /credit|quota|limit/i.test(e.message)) { counts.stopped = e.message; break; } throw e; }
+  }
+  markDirty();
+  res.json({ job: j, counts });
+}));
+
+app.patch('/api/jobs/:id/contacts/:idx', requireRole('edit'), (req, res) => {
+  const j = getJob(req, res); if (!j) return;
+  const c = j.contacts[Number(req.params.idx)];
+  if (!c) return res.status(404).json({ error: 'Contact not found.' });
+  if ('email' in (req.body || {})) {
+    const email = str(req.body.email, 200).toLowerCase();
+    if (email && !isEmail(email)) return res.status(400).json({ error: 'That email does not look right.' });
+    if (email !== c.email) {
+      if (j.draft && j.draft.to === c.email) j.draft.to = email;
+      c.previousEmail = c.email || c.previousEmail;
+      Object.assign(c, { email, emailSource: email ? 'manual' : null, verify: null, confidence: null });
+      addActivity(j, `Email for ${c.name || 'contact'} changed to ${email || '(none)'}`);
+    }
+  }
+  if ('name' in (req.body || {})) c.name = str(req.body.name, 120);
+  if ('role' in (req.body || {})) c.role = str(req.body.role, 120);
+  markDirty();
+  res.json({ job: j });
+});
+
 // ---------------- Settings (owner only) ----------------
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : d; };
 

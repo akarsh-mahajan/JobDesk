@@ -21,8 +21,18 @@ function cleanContact(c) {
     confidence,
     verify: str(c.verify || c.verification?.status || '', 30) || null,
     source: str(c.source || 'pipeline', 30),
+    emailSource: emailSourceOf(c, email),
     draft: cleanDraft(c.draft || c.email_draft || c.emailDraft)
   };
+}
+
+// Where an email came from: hunter | website | guessed | manual. Gemini is asked to say 'guessed' honestly.
+function emailSourceOf(c, email) {
+  if (!email) return null;
+  const v = String(c.emailSource || c.email_source || '').toLowerCase();
+  if (['hunter', 'website', 'guessed', 'manual'].includes(v)) return v;
+  if (c.guessed === true || c.verified === false) return 'guessed';
+  return null;
 }
 
 function cleanDraft(d) {
