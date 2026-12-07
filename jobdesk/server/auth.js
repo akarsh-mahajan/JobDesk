@@ -194,3 +194,25 @@ export function checkIngestToken(req) {
   if (!token || !db.settings.ingestTokenHash) return false;
   return safeEqual(sha256(token), db.settings.ingestTokenHash);
 }
+
+// ---------------- Secret link for the Gemini connector (MCP) ----------------
+export function newMcpSecret() {
+  const secret = crypto.randomBytes(24).toString('base64url');
+  db.settings.mcpSecretHash = sha256(secret);
+  db.settings.mcpSecretLast4 = secret.slice(-4);
+  db.settings.mcpCreatedAt = now();
+  markDirty();
+  return secret;
+}
+
+export function checkMcpSecret(secret) {
+  if (!secret || !db.settings.mcpSecretHash) return false;
+  return safeEqual(sha256(secret), db.settings.mcpSecretHash);
+}
+
+export function removeMcpSecret() {
+  db.settings.mcpSecretHash = null;
+  db.settings.mcpSecretLast4 = null;
+  db.settings.mcpCreatedAt = null;
+  markDirty();
+}

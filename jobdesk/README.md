@@ -6,7 +6,8 @@ A small personal web app for your job search. It does five things:
 - **Lets you sort them.** Star, mark **Email sent**, mark **Applied** (via recruiter, referral or direct), move to **Online assessment → Interview (round 1, 2…) → Offer**, or close as **Rejected / Withdrew**.
 - **Cleans up after itself.** Untriaged jobs disappear after 10 days. Removed jobs are deleted after 48 hours. Anything you starred, emailed, applied to or added yourself is kept.
 - **Skips duplicates.** A job you already have, or one you removed earlier, is never added twice. This works even when the link has different tracking bits, or the same job is posted on another site.
-- **Finds and writes to people.** It shows recruiter and hiring-manager contacts, finds more with Hunter.io, and opens a filled-in Gmail draft.
+- **Finds and writes to people.** It shows recruiter and hiring-manager contacts, each with their own email draft, finds more with Hunter.io, and opens a filled-in Gmail draft.
+- **Works with the Gemini app.** Add Job Desk to Gemini as a custom app (connector). Your scheduled task can then skip jobs you already have and save new ones straight into Job Desk.
 
 Sign-in is a 6-digit code sent to your email. Only emails you allow can sign in.
 
@@ -22,7 +23,7 @@ It runs on **Render's free plan** with **no database**. All data is one JSON fil
 4. [Set up EmailJS (for login codes)](#4-set-up-emailjs-for-login-codes)
 5. [Deploy on Render](#5-deploy-on-render)
 6. [First sign-in and API token](#6-first-sign-in-and-api-token)
-7. [Getting jobs in every day](#7-getting-jobs-in-every-day)
+7. [Getting jobs in every day](#7-getting-jobs-in-every-day) (including **Connect Gemini directly**)
 8. [Hunter.io](#8-hunterio)
 9. [All environment variables](#9-all-environment-variables)
 10. [The push API (for your own scripts)](#10-the-push-api-for-your-own-scripts)
@@ -156,9 +157,23 @@ Render's free plan blocks the normal email ports, so the app sends login codes t
 
 ## 7. Getting jobs in every day
 
-Pick one. You can switch later; the address and token stay the same.
+Pick one. You can switch later.
 
-### Option A (recommended): the included GitHub Action
+### Connect Gemini directly (best if you use the Gemini app)
+
+The Gemini app can use "custom apps" (MCP connectors), the same way you may have connected Hunter. Job Desk includes one, with two tools for Gemini:
+- **`check_jobs`:** Gemini sends the jobs it found, and Job Desk says which are new. Gemini skips the rest, so **no Hunter credits are spent on jobs you already have or removed**.
+- **`add_jobs`:** Gemini saves the new jobs straight into **Today**, with every contact, email and per-person draft. No copy and paste.
+
+Setup:
+1. Job Desk → **Settings → Connect Gemini directly → Create connector link**. Copy the link (it's shown once).
+2. On a computer, open **gemini.google.com → Settings → Connected Apps**. Under **Custom apps**, click **Add a custom app**, paste the link, press **Next**. No sign-in is needed. (Custom apps need a personal Google account with Gemini Apps activity on.)
+3. Add the text from `integrations/gemini-connector-prompt.md` to your scheduled task.
+4. Run the task once by hand. In Job Desk, **Settings → Recent pushes** shows a row marked **Gemini**, and the jobs appear under **Today**.
+
+Anyone with the connector link can **add** jobs, but can't read your list or sign in. If it leaks, click **Regenerate** (the old link stops working) and update it in Gemini, or **Turn off**.
+
+### Option A: the included GitHub Action
 
 A free scheduled job on GitHub runs every morning. It asks Gemini (with Google Search) for new openings, optionally finds emails with Hunter, asks Gemini to write a short email draft for each, and sends them to the app.
 
@@ -180,7 +195,7 @@ It runs at **9:00 AM India time** (03:30 UTC). To change that, edit the `cron` l
 
 **Before relying on it:** an AI search can sometimes return a wrong or stale link. Click **View posting** before you apply. The prompt tells Gemini to use only links it actually found, and not to guess emails.
 
-### Option B: keep your Gemini scheduled action and paste
+### Option B: Gemini scheduled action with copy and paste (no connector)
 
 Gemini's scheduled actions can only reply in the Gemini chat; they can't send data to another app. If you'd rather keep yours:
 

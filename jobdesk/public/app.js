@@ -588,7 +588,12 @@ function renderJob(id, keepScroll) {
   const ed = canEdit();
   const draft = j.draft || { to: '', subject: '', body: '' };
   const emails = (j.contacts || []).filter((c) => c.email);
-  const toVal = draft.to || emails[0]?.email || '';
+  const toVal = draft.to || emails.find((c) => c.draft)?.email || emails[0]?.email || '';
+  const selContact = emails.find((c) => c.email === toVal);
+  const shown = selContact?.draft || draft;
+  const draftCount = (j.contacts || []).filter((c) => c.draft).length;
+  const draftNote = draftCount > 1 ? `Drafts for ${draftCount} people · pick one in To`
+    : (j.draft || draftCount) ? 'Written for you · you can edit it' : 'No draft yet · write one here';
   const links = [j.url ? `<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">View posting ↗</a>` : '',
     ...(j.altLinks || []).map((a) => `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Also on ${esc(a.source || 'another site')} ↗</a>`)].filter(Boolean).join(' · ');
   const backView = VIEWS.find((v) => v.key === S.view);
@@ -619,12 +624,12 @@ function renderJob(id, keepScroll) {
     <div class="cols">
       <div class="col-main">
         <section class="panel" aria-labelledby="dr-h">
-          <div class="row" style="justify-content:space-between"><h2 id="dr-h">Email draft</h2><span class="small muted" id="dr-status">${j.draft ? 'Written by the daily run · you can edit it' : 'No draft yet · write one here'}</span></div>
+          <div class="row" style="justify-content:space-between"><h2 id="dr-h">Email draft</h2><span class="small muted" id="dr-status">${esc(draftNote)}</span></div>
           <div class="field"><label for="dr-to">To</label>
-            ${emails.length ? `<select id="dr-to" class="select">${emails.map((c) => `<option value="${esc(c.email)}" ${c.email === toVal ? 'selected' : ''}>${esc(c.name ? `${c.name} · ${c.email}` : c.email)}</option>`).join('')}</select>`
+            ${emails.length ? `<select id="dr-to" class="select">${emails.map((c) => `<option value="${esc(c.email)}" ${c.email === toVal ? 'selected' : ''}>${esc(c.name ? `${c.name} · ${c.email}` : c.email)}${c.draft ? ' · draft ready' : ''}</option>`).join('')}</select>`
               : `<input id="dr-to" class="input" type="email" value="${esc(toVal)}" placeholder="Add a contact on the right, or type an email">`}</div>
-          <div class="field"><label for="dr-sub">Subject</label><input id="dr-sub" class="input" value="${esc(draft.subject)}" ${ed ? '' : 'readonly'}></div>
-          <div class="field"><label for="dr-body">Message</label><textarea id="dr-body" class="textarea" rows="12" ${ed ? '' : 'readonly'}>${esc(draft.body)}</textarea></div>
+          <div class="field"><label for="dr-sub">Subject</label><input id="dr-sub" class="input" value="${esc(shown.subject)}" ${ed ? '' : 'readonly'}></div>
+          <div class="field"><label for="dr-body">Message</label><textarea id="dr-body" class="textarea" rows="12" ${ed ? '' : 'readonly'}>${esc(shown.body)}</textarea></div>
           <div class="row">
             <button class="btn primary" id="dr-gmail">Open in Gmail</button>
             <button class="btn" id="dr-copy">Copy text</button>
@@ -652,7 +657,7 @@ function renderJob(id, keepScroll) {
           <h2 id="pp-h">People</h2>
           ${(j.contacts || []).length ? j.contacts.map((c, i) => `<div class="person">
             <div class="person-top"><b style="font-size:14px">${esc(c.name || c.email)}</b>
-              <span class="row" style="gap:6px">${c.verify ? `<span class="badge ${c.verify === 'valid' ? 'b-ok' : c.verify === 'invalid' ? 'b-closed' : 'b-manual'}">${esc(c.verify)}</span>` : ''}${c.confidence != null ? `<span class="small" style="color:var(--ok-fg);font-weight:600">${esc(c.confidence)}%</span>` : ''}</span></div>
+              <span class="row" style="gap:6px">${c.draft ? '<span class="badge b-mail">Draft</span>' : ''}${c.verify ? `<span class="badge ${c.verify === 'valid' ? 'b-ok' : c.verify === 'invalid' ? 'b-closed' : 'b-manual'}">${esc(c.verify)}</span>` : ''}${c.confidence != null ? `<span class="small" style="color:var(--ok-fg);font-weight:600">${esc(c.confidence)}%</span>` : ''}</span></div>
             ${c.role ? `<span class="small muted">${esc(c.role)}</span>` : ''}
             ${c.email ? `<span class="mono">${esc(c.email)}</span>` : ''}
             ${ed ? `<div class="row" style="margin-top:4px">
@@ -701,10 +706,22 @@ function renderJob(id, keepScroll) {
 function wireJob(j) {
   const $ = (id) => document.getElementById(id);
   const draftNow = () => ({ to: $('dr-to').value.trim(), subject: $('dr-sub').value, body: $('dr-body').value });
+  const toEl = $('dr-to');
+  if (toEl.tagName === 'SELECT') toEl.onchange = () => {
+    const c = (j.contacts || []).find((x) => x.email === toEl.value);
+    const d = c?.draft || (j.draft && j.draft.to === toEl.value ? j.draft : null);
+    const who = c?.name || toEl.value;
+    if (d) { $('dr-sub').value = d.subject || ''; $('dr-body').value = d.body || ''; $('dr-status').textContent = `Draft for ${who}`; }
+    else $('dr-status').textContent = `No draft for ${who} yet · edit the text below and save it for them`;
+  };
   $('dr-gmail').onclick = () => { const d = draftNow(); window.open(gmailUrl(d.to, d.subject, d.body), '_blank', 'noopener'); };
   $('dr-copy').onclick = async () => { const d = draftNow(); try { await navigator.clipboard.writeText(`${d.subject}\n\n${d.body}`); toast('Copied'); } catch { toast('Could not copy'); } };
   if (!canEdit()) return;
-  $('dr-save').onclick = async () => { const job = await patch(j.id, { draft: draftNow() }); if (job) toast('Draft saved'); };
+  $('dr-save').onclick = async () => {
+    const d = draftNow();
+    const job = await patch(j.id, { draft: d });
+    if (job) { const c = (job.contacts || []).find((x) => x.email === d.to); toast(c ? `Draft saved for ${c.name || c.email}` : 'Draft saved'); }
+  };
   const nt = $('nt');
   nt.onblur = async () => {
     if (nt.value === (j.notes || '')) return;
@@ -754,6 +771,7 @@ function wireJob(j) {
 
 // ---------------- settings ----------------
 let newTokenShown = null;
+let newMcpShown = null;
 async function renderSettings() {
   if (!isOwner()) { location.hash = '#/v/today'; return; }
   $app.innerHTML = `<div class="shell">${sidebar('settings')}<main class="main"><div class="boot">Loading settings…</div></main></div>`;
@@ -825,6 +843,20 @@ async function renderSettings() {
       <div class="field"><span class="label">Example</span><pre class="code">${esc(example)}</pre></div>
     </section>
 
+    <section class="panel" aria-labelledby="s-mcp">
+      <div><h2 id="s-mcp">Connect Gemini directly</h2><p class="small muted" style="margin:4px 0 0">Add Job Desk to Gemini as a custom app. Your scheduled task can then skip jobs you already have (saving Hunter credits) and save new jobs here by itself, with no copy and paste.</p></div>
+      ${newMcpShown ? `<div class="field"><span class="label">Connector link</span><div class="row"><span class="codebox grow" id="s-mcpurl">${esc(newMcpShown)}</span><button class="btn" data-act="copy" data-target="s-mcpurl">Copy</button></div>
+          <span class="small danger">Copy it now. It won’t be shown again. Anyone with this link can add jobs (but not read them).</span></div>`
+      : d.mcp ? `<div class="field"><span class="label">Connector link</span><div class="row"><span class="codebox grow">${esc(d.mcpBase)}••••••••${esc(d.mcp.last4)}</span><button class="btn red" id="s-mcp-new">Regenerate</button><button class="btn" id="s-mcp-off">Turn off</button></div>
+          <span class="small muted">Created ${esc(fmtFull(d.mcp.createdAt))}. Regenerating turns off the old link; then update it in Gemini.</span></div>`
+      : `<div class="row"><span class="muted">Not set up.</span><button class="btn primary" id="s-mcp-new">Create connector link</button></div>`}
+      <ol class="small muted" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+        <li>On a computer, open gemini.google.com → <b>Settings → Connected Apps</b> → under <b>Custom apps</b>, <b>Add a custom app</b>.</li>
+        <li>Paste the connector link and press <b>Next</b>. No sign-in is needed.</li>
+        <li>Add the instructions from the README (section “Connect Gemini directly”) to your scheduled task.</li>
+      </ol>
+    </section>
+
     <section class="panel" aria-labelledby="s-dup">
       <h2 id="s-dup">Duplicates &amp; cleanup</h2>
       <div class="check"><input type="checkbox" id="s-cross" ${s.crossSiteMatch ? 'checked' : ''}><label for="s-cross"><b style="font-weight:500">Also catch the same job posted on another site</b><br><span class="small muted">Same company and title within the cleanup window. The extra link is added to the existing job. Links are always checked.</span></label></div>
@@ -878,6 +910,16 @@ function wireSettings() {
   if (tn) tn.onclick = async () => {
     if (tn.textContent.includes('Regenerate') && !confirm('Make a new token? Anything using the old one stops working until you update it.')) return;
     try { const r = await api('POST', '/api/settings/token'); newTokenShown = r.token; await renderSettings(); newTokenShown = null; } catch (e) { toast(e.message); }
+  };
+  const mn = $('s-mcp-new');
+  if (mn) mn.onclick = async () => {
+    if (mn.textContent.includes('Regenerate') && !confirm('Make a new connector link? The old one stops working until you update it in Gemini.')) return;
+    try { const r = await api('POST', '/api/settings/mcp'); newMcpShown = r.url; await renderSettings(); newMcpShown = null; } catch (e) { toast(e.message); }
+  };
+  const mo = $('s-mcp-off');
+  if (mo) mo.onclick = async () => {
+    if (!confirm('Turn off the Gemini connector link?')) return;
+    try { await api('DELETE', '/api/settings/mcp'); renderSettings(); toast('Connector turned off'); } catch (e) { toast(e.message); }
   };
   $('s-save-clean').onclick = () => save({
     crossSiteMatch: $('s-cross').checked, autoClearDays: Number($('s-clear').value), trashHours: Number($('s-trash').value), blockDays: Number($('s-block').value)

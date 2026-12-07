@@ -20,8 +20,17 @@ function cleanContact(c) {
     email: isEmail(email) ? email : '',
     confidence,
     verify: str(c.verify || c.verification?.status || '', 30) || null,
-    source: str(c.source || 'pipeline', 30)
+    source: str(c.source || 'pipeline', 30),
+    draft: cleanDraft(c.draft || c.email_draft || c.emailDraft)
   };
+}
+
+function cleanDraft(d) {
+  if (!d) return null;
+  if (typeof d === 'string') return d.trim() ? { subject: '', body: str(d, 8000) } : null;
+  if (typeof d !== 'object') return null;
+  const out = { subject: str(d.subject, 300), body: str(d.body || d.text, 8000) };
+  return out.subject || out.body ? out : null;
 }
 
 function domainOf(job) {
@@ -41,9 +50,8 @@ export function buildJob(input, sourceType) {
     : Array.isArray(input.recruiters) ? input.recruiters
     : input.contact ? [input.contact] : [];
   const draftIn = input.draft || input.email_draft || input.emailDraft || null;
-  const draft = draftIn && typeof draftIn === 'object'
-    ? { to: str(draftIn.to, 200), subject: str(draftIn.subject, 300), body: str(draftIn.body || draftIn.text, 8000) }
-    : typeof draftIn === 'string' ? { to: '', subject: '', body: str(draftIn, 8000) } : null;
+  let draft = cleanDraft(draftIn);
+  if (draft) draft.to = typeof draftIn === 'object' ? str(draftIn.to, 200).toLowerCase() : '';
 
   const job = {
     id: newId('j_'),
@@ -75,6 +83,14 @@ export function buildJob(input, sourceType) {
     activity: []
   };
   if (!job.domain) job.domain = domainOf(job);
+  // Per-contact drafts: if there's no main draft, use the first contact that has one.
+  if (!job.draft) {
+    const c = job.contacts.find((x) => x.draft && x.email) || job.contacts.find((x) => x.draft);
+    if (c) job.draft = { to: c.email || '', ...c.draft };
+  } else if (job.draft.to) {
+    const c = job.contacts.find((x) => x.email === job.draft.to);
+    if (c && !c.draft) c.draft = { subject: job.draft.subject, body: job.draft.body };
+  }
   return { job };
 }
 
@@ -90,7 +106,7 @@ export function applyInitialState(job, state) {
 }
 
 // ---------------- Ingest with duplicate check ----------------
-export function ingestJobs(list, sourceType) {
+function buildIndex() {
   const s = db.settings;
   const t = now();
   const byKey = new Map();
@@ -100,38 +116,68 @@ export function ingestJobs(list, sourceType) {
     for (const a of j.altLinks || []) if (a.urlKey) byKey.set(a.urlKey, j);
     if (j.fp && t - j.createdAt < s.autoClearDays * DAY) byFp.set(j.fp, j);
   }
-  const blockedKeys = new Set(db.blocked.filter((b) => b.key).map((b) => b.key));
-  const blockedFps = new Set(db.blocked.filter((b) => b.fp).map((b) => b.fp));
+  return {
+    byKey, byFp,
+    blockedKeys: new Set(db.blocked.filter((b) => b.key).map((b) => b.key)),
+    blockedFps: new Set(db.blocked.filter((b) => b.fp).map((b) => b.fp))
+  };
+}
 
+// Returns { why, dupOf } — why is '' when the job is new.
+function classify(idx, urlK, fp) {
+  const cross = db.settings.crossSiteMatch;
+  if (urlK && idx.byKey.has(urlK)) return { why: 'same link', dupOf: idx.byKey.get(urlK) };
+  if (urlK && idx.blockedKeys.has(urlK)) return { why: 'removed earlier', dupOf: null };
+  if (cross && fp && idx.byFp.has(fp)) return { why: 'same company and title', dupOf: idx.byFp.get(fp) };
+  if (cross && fp && idx.blockedFps.has(fp)) return { why: 'removed earlier', dupOf: null };
+  return { why: '', dupOf: null };
+}
+
+// Read-only check used by the Gemini connector before it spends Hunter credits.
+export function checkJobs(list) {
+  const idx = buildIndex();
+  return list.map((raw, i) => {
+    const url = str(raw?.url || raw?.link, 1000);
+    const k = urlKey(url);
+    const fp = fingerprint(raw?.company, raw?.title);
+    const { why, dupOf } = classify(idx, k, fp);
+    const out = { index: i, title: str(raw?.title, 200), company: str(raw?.company, 160), url, isNew: !why };
+    if (why) {
+      out.reason = why;
+      if (dupOf) out.existing = { title: dupOf.title, company: dupOf.company, status: dupOf.status, contacts: (dupOf.contacts || []).length };
+    }
+    return out;
+  });
+}
+
+export function ingestJobs(list, sourceType, label) {
+  const t = now();
+  const idx = buildIndex();
   const result = { received: list.length, added: 0, duplicates: 0, errors: 0, details: [] };
   for (const raw of list) {
     const { job, error } = buildJob(raw || {}, sourceType);
     if (error) { result.errors++; result.details.push({ title: raw?.title || null, result: 'error', reason: error }); continue; }
 
-    let dupOf = null; let why = '';
-    if (job.urlKey && byKey.has(job.urlKey)) { dupOf = byKey.get(job.urlKey); why = 'same link'; }
-    else if (job.urlKey && blockedKeys.has(job.urlKey)) { why = 'removed earlier'; }
-    else if (s.crossSiteMatch && job.fp && byFp.has(job.fp)) {
-      dupOf = byFp.get(job.fp); why = 'same company and title';
-      if (job.url && job.urlKey && dupOf.url !== job.url) {
-        dupOf.altLinks = dupOf.altLinks || [];
-        dupOf.altLinks.push({ url: job.url, source: job.source, urlKey: job.urlKey });
-        byKey.set(job.urlKey, dupOf);
-        addActivity(dupOf, `Also posted on ${job.source || 'another site'}`);
-      }
-    } else if (s.crossSiteMatch && job.fp && blockedFps.has(job.fp)) { why = 'removed earlier'; }
-
+    const { why, dupOf } = classify(idx, job.urlKey, job.fp);
     if (why) {
+      if (dupOf) {
+        dupOf.lastSeenAt = t;
+        if (why === 'same company and title' && job.url && job.urlKey && dupOf.url !== job.url) {
+          dupOf.altLinks = dupOf.altLinks || [];
+          dupOf.altLinks.push({ url: job.url, source: job.source, urlKey: job.urlKey });
+          idx.byKey.set(job.urlKey, dupOf);
+          addActivity(dupOf, `Also posted on ${job.source || 'another site'}`);
+        }
+      }
       result.duplicates++;
-      if (dupOf) dupOf.lastSeenAt = t;
       result.details.push({ title: job.title, company: job.company, result: 'duplicate', reason: why });
       continue;
     }
-    addActivity(job, sourceType === 'pipeline' ? 'Added by the daily run' : sourceType === 'import' ? 'Imported' : 'Added by you');
+    addActivity(job, label || (sourceType === 'pipeline' ? 'Added by the daily run' : sourceType === 'import' ? 'Imported' : 'Added by you'));
     if (job.contacts.length) addActivity(job, `${job.contacts.length} contact${job.contacts.length > 1 ? 's' : ''} included`);
     db.jobs.unshift(job);
-    if (job.urlKey) byKey.set(job.urlKey, job);
-    if (job.fp) byFp.set(job.fp, job);
+    if (job.urlKey) idx.byKey.set(job.urlKey, job);
+    if (job.fp) idx.byFp.set(job.fp, job);
     result.added++;
     result.details.push({ id: job.id, title: job.title, company: job.company, result: 'added' });
   }
@@ -190,7 +236,9 @@ export function applyUpdate(job, body) {
   if ('starred' in body) { job.starred = !!body.starred; changes.push(job.starred ? 'Starred' : 'Unstarred'); }
   if ('notes' in body) job.notes = str(body.notes, 4000);
   if ('draft' in body && body.draft && typeof body.draft === 'object') {
-    job.draft = { to: str(body.draft.to, 200), subject: str(body.draft.subject, 300), body: str(body.draft.body, 8000) };
+    job.draft = { to: str(body.draft.to, 200).toLowerCase(), subject: str(body.draft.subject, 300), body: str(body.draft.body, 8000) };
+    const c = (job.contacts || []).find((x) => x.email && x.email === job.draft.to);
+    if (c) c.draft = { subject: job.draft.subject, body: job.draft.body };
   }
   if ('stageDate' in body && !('action' in body)) { job.stageDate = str(body.stageDate, 80); if (job.stageDate) changes.push('Date updated'); }
   for (const k of ['title', 'company', 'location', 'url', 'domain']) {

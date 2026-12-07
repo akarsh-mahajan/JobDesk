@@ -5,8 +5,9 @@ import { config, configProblems, emailjsConfigured } from './config.js';
 import { db, loadDb, markDirty, flush, lastSaveError } from './store.js';
 import {
   requestCode, verifyCode, setSessionCookie, clearSessionCookie, currentUser, requireRole,
-  signOut, signOutAll, signOutEmail, newIngestToken, checkIngestToken
+  signOut, signOutAll, signOutEmail, newIngestToken, checkIngestToken, newMcpSecret, removeMcpSecret
 } from './auth.js';
+import { mountMcp } from './mcp.js';
 import {
   ingestJobs, logIngest, runCleanup, applyUpdate, deleteJobNow, buildJob, applyInitialState,
   findDuplicate, isKept
@@ -37,11 +38,16 @@ function maybeCleanup() {
 
 app.get('/healthz', (req, res) => res.json({ ok: !bootError }));
 
-// Everything under /api needs the data loaded.
-app.use('/api', (req, res, next) => {
+// Nothing here uses OAuth; answer discovery requests plainly so connector clients don't get the web page.
+app.all('/.well-known/*', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// Everything under /api and /mcp needs the data loaded.
+app.use(['/api', '/mcp'], (req, res, next) => {
   if (bootError) return res.status(503).json({ error: `The app could not load its data: ${bootError}` });
   next();
 });
+
+mountMcp(app);
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => {
   console.error(e);
@@ -264,6 +270,8 @@ app.get('/api/settings', requireRole('owner'), (req, res) => {
       endsAt: x.createdAt + s.sessionHours * 3600 * 1000, current: x.idHash === req.user.idHash
     })),
     token: s.ingestTokenHash ? { last4: s.ingestTokenLast4, createdAt: s.ingestTokenCreatedAt } : null,
+    mcp: s.mcpSecretHash ? { last4: s.mcpSecretLast4, createdAt: s.mcpCreatedAt } : null,
+    mcpBase: (config.appUrl || `${req.protocol}://${req.get('host')}`) + '/mcp/',
     ingestUrl: (config.appUrl || `${req.protocol}://${req.get('host')}`) + '/api/ingest',
     ingestLog: db.ingestLog,
     codes: db.stats.codes,
@@ -325,6 +333,16 @@ app.post('/api/settings/signout-all', requireRole('owner'), (req, res) => {
 
 app.post('/api/settings/token', requireRole('owner'), (req, res) => {
   res.json({ token: newIngestToken() });
+});
+
+app.post('/api/settings/mcp', requireRole('owner'), (req, res) => {
+  const base = (config.appUrl || `${req.protocol}://${req.get('host')}`) + '/mcp/';
+  res.json({ url: base + newMcpSecret() });
+});
+
+app.delete('/api/settings/mcp', requireRole('owner'), (req, res) => {
+  removeMcpSecret();
+  res.json({ ok: true });
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

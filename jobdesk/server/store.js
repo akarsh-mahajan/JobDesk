@@ -14,7 +14,10 @@ export const DEFAULT_SETTINGS = {
   crossSiteMatch: true,
   ingestTokenHash: null,
   ingestTokenLast4: null,
-  ingestTokenCreatedAt: null
+  ingestTokenCreatedAt: null,
+  mcpSecretHash: null,
+  mcpSecretLast4: null,
+  mcpCreatedAt: null
 };
 
 function emptyDb() {
