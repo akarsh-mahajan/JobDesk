@@ -35,11 +35,17 @@ function emailSourceOf(c, email) {
   return null;
 }
 
+// Some AI tools send line breaks as the two characters \ and n. Turn those into real line breaks.
+export function fixEscapes(t) {
+  if (typeof t !== 'string' || !t.includes('\\')) return t;
+  return t.replace(/\\r\\n|\\n|\\r/g, '\n').replace(/\\t/g, '  ').replace(/\\"/g, '"');
+}
+
 function cleanDraft(d) {
   if (!d) return null;
-  if (typeof d === 'string') return d.trim() ? { subject: '', body: str(d, 8000) } : null;
+  if (typeof d === 'string') return d.trim() ? { subject: '', body: fixEscapes(str(d, 8000)) } : null;
   if (typeof d !== 'object') return null;
-  const out = { subject: str(d.subject, 300), body: str(d.body || d.text, 8000) };
+  const out = { subject: fixEscapes(str(d.subject, 300)), body: fixEscapes(str(d.body || d.text, 8000)) };
   return out.subject || out.body ? out : null;
 }
 
@@ -74,7 +80,7 @@ export function buildJob(input, sourceType) {
     url,
     source: str(input.source || input.site || input.board, 60) || (sourceType === 'manual' ? 'Added by you' : ''),
     postedAt: str(input.postedAt || input.posted || input.date_posted, 60),
-    description: str(input.description || input.summary, 4000),
+    description: fixEscapes(str(input.description || input.summary, 4000)),
     urlKey: urlKey(url),
     fp: fingerprint(company, title),
     altLinks: [],
@@ -88,7 +94,7 @@ export function buildJob(input, sourceType) {
     stageDate: '',
     outcome: null,
     trashedAt: null,
-    notes: str(input.notes, 4000),
+    notes: fixEscapes(str(input.notes, 4000)),
     domain: str(input.domain, 120).toLowerCase(),
     activity: []
   };

@@ -45,6 +45,13 @@ function normalize(raw) {
   const d = Object.assign(emptyDb(), raw || {});
   d.settings = Object.assign({ ...DEFAULT_SETTINGS }, d.settings || {});
   if (d.settings.keepAwake && d.settings.wakeMode === 'off') d.settings.wakeMode = 'always';
+  // Repair drafts saved with literal "\n" instead of line breaks (sent that way by Gemini).
+  const fix = (t) => (typeof t === 'string' && t.includes('\\n') ? t.replace(/\\r\\n|\\n|\\r/g, '\n').replace(/\\"/g, '"') : t);
+  for (const j of d.jobs) {
+    if (j.draft) { j.draft.body = fix(j.draft.body); j.draft.subject = fix(j.draft.subject); }
+    for (const c of j.contacts || []) if (c.draft) { c.draft.body = fix(c.draft.body); c.draft.subject = fix(c.draft.subject); }
+    j.description = fix(j.description);
+  }
   for (const k of ['jobs', 'blocked', 'users', 'sessions', 'ingestLog']) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.stats || !d.stats.codes) d.stats = { codes: { month: '', count: 0 } };
   return d;
