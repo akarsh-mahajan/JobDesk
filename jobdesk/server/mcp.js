@@ -12,6 +12,7 @@ const contactSchema = {
   properties: {
     name: { type: 'string', description: 'Full name' },
     role: { type: 'string', description: 'e.g. Technical Recruiter, Engineering Manager' },
+    linkedin: { type: 'string', description: "The person's LinkedIn profile URL, if you found it" },
     email: { type: 'string', description: 'Email address, or empty if none was found. Job Desk can look it up with Hunter later.' },
     emailSource: {
       type: 'string',

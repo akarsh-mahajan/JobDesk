@@ -75,6 +75,10 @@ function emailBadge(c) {
   if (c.emailSource === 'manual') return '<span class="badge b-manual">Added by you</span>';
   return '<span class="badge b-manual">Unchecked</span>';
 }
+const liIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.6h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5c0-1.2-.02-2.73-1.66-2.73-1.67 0-1.92 1.3-1.92 2.64V21h-4z"/></svg>';
+function liLink(c, withText) {
+  return c.linkedin ? `<a href="${esc(c.linkedin)}" target="_blank" rel="noopener noreferrer" class="li" aria-label="${esc((c.name || 'Contact') + ' on LinkedIn')}">${liIcon}${withText ? ' LinkedIn' : ''}</a>` : '';
+}
 const isKept = (j) => j.starred || j.sourceType === 'manual' || j.status !== 'new';
 const icon = {
   star: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
@@ -386,7 +390,7 @@ function card(j) {
   const when = j.status === 'process'
     ? `<div class="when">${icon.cal}${j.stageDate ? esc(stageDateText(j.stageDate)) : '<span class="muted" style="font-weight:400">No date yet · add it in the job</span>'}</div>` : '';
   const contacts = (j.contacts || []).slice(0, 3).map((c) => `<div class="contact">
-      ${c.name ? `<b style="font-weight:600">${esc(c.name)}</b>` : ''}${c.role ? `<span class="muted">${esc(c.role)}</span>` : ''}
+      ${c.name ? `<b style="font-weight:600">${esc(c.name)}</b>` : ''}${liLink(c)}${c.role ? `<span class="muted">${esc(c.role)}</span>` : ''}
       ${c.email ? `<span class="mono">${esc(c.email)}</span>${emailBadge(c)}` : '<span class="small muted">no email yet</span>'}${c.confidence != null && isChecked(c) ? `<span class="conf">${esc(c.confidence)}%</span>` : ''}</div>`).join('');
   const more = (j.contacts || []).length > 3 ? `<span class="small muted" style="align-self:center">+${j.contacts.length - 3} more</span>` : '';
   let actions = '';
@@ -396,6 +400,7 @@ function card(j) {
       : `<div class="actions">
           <button class="btn icon ${j.starred ? 'on-star' : ''}" data-act="star" data-id="${j.id}" aria-label="${j.starred ? 'Unstar' : 'Star'}" aria-pressed="${!!j.starred}">${icon.star}</button>
           <a class="btn" href="#/job/${j.id}">Open</a>
+          ${S.hunterConfigured && (j.contacts || []).some(needsCheck) ? `<button class="btn" data-act="find-emails" data-id="${j.id}">Find emails · ${(j.contacts || []).filter(needsCheck).length}</button>` : ''}
           ${['new', 'emailed'].includes(j.status) ? `<button class="btn ${j.status === 'emailed' ? 'on-mail' : ''}" data-act="emailed" data-id="${j.id}" aria-pressed="${j.status === 'emailed'}">${icon.mail}Email sent</button>` : ''}
           ${statusButton(j)}
           <button class="btn icon" data-act="remove" data-id="${j.id}" aria-label="Remove">${icon.trash}</button>
@@ -452,6 +457,22 @@ document.addEventListener('click', async (e) => {
       if (!confirm('Delete this job for good?')) break;
       try { await api('DELETE', `/api/jobs/${id}`); S.jobs = S.jobs.filter((x) => x.id !== id); rerender(); toast('Deleted'); } catch (err) { toast(err.message); }
       break;
+    case 'find-emails': {
+      const j = S.jobs.find((x) => x.id === id);
+      const n = (j.contacts || []).filter(needsCheck).length;
+      if (!confirm(`Find ${n} email${n > 1 ? 's' : ''} for ${j.title} at ${j.company} with Hunter? Uses up to about ${n} credit${n > 1 ? 's' : ''}.`)) break;
+      el.disabled = true; el.textContent = 'Finding…';
+      try {
+        const r = await api('POST', `/api/jobs/${id}/hunter/check-all`);
+        replaceJob(r.job); rerender(); loadHunter(true);
+        const c = r.counts; const parts = [];
+        if (c.found) parts.push(`${c.found} found`); if (c.replaced) parts.push(`${c.replaced} corrected`);
+        if (c.confirmed) parts.push(`${c.confirmed} confirmed`); if (c.verified) parts.push(`${c.verified} checked`);
+        if (c.not_found) parts.push(`${c.not_found} not found`);
+        toast(`${j.company}: ${parts.join(' · ') || 'nothing to find'}${c.stopped ? ` · stopped: ${c.stopped}` : ''}`);
+      } catch (err) { toast(err.message); rerender(); }
+      break;
+    }
     case 'open-add': openAddDialog(); break;
     case 'open-import': openImportDialog(); break;
     case 'close-dialog': closeDialog(); break;
@@ -671,7 +692,7 @@ function renderJob(id, keepScroll) {
             ${ed && S.hunterConfigured && (j.contacts || []).some(needsCheck) ? `<button class="btn sm" id="h-checkall">Check all with Hunter</button>` : ''}</div>
           ${ed && S.hunterConfigured && (j.contacts || []).some(needsCheck) ? `<span class="small muted" style="margin-top:-8px">${(j.contacts || []).filter(needsCheck).length} email${(j.contacts || []).filter(needsCheck).length > 1 ? 's' : ''} not checked yet. Hunter finds each person’s real email by name (about 1 credit each, nothing if not found).</span>` : ''}
           ${(j.contacts || []).length ? j.contacts.map((c, i) => `<div class="person">
-            <div class="person-top"><b style="font-size:14px">${esc(c.name || c.email)}</b>
+            <div class="person-top"><span class="row" style="gap:6px"><b style="font-size:14px">${esc(c.name || c.email)}</b>${liLink(c, true)}</span>
               <span class="row" style="gap:6px">${c.draft ? '<span class="badge b-mail">Draft</span>' : ''}${emailBadge(c)}${c.confidence != null && isChecked(c) ? `<span class="small" style="color:var(--ok-fg);font-weight:600">${esc(c.confidence)}%</span>` : ''}</span></div>
             ${c.role ? `<span class="small muted">${esc(c.role)}</span>` : ''}
             ${c.email ? `<span class="mono">${esc(c.email)}</span>` : '<span class="small muted">No email yet</span>'}
@@ -687,7 +708,8 @@ function renderJob(id, keepScroll) {
             <form id="f-contact" style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
               <label for="c-name" class="sr">Name</label><input id="c-name" class="input" placeholder="Name">
               <label for="c-role" class="sr">Role</label><input id="c-role" class="input" placeholder="Role, e.g. Recruiter">
-              <label for="c-email" class="sr">Email</label><input id="c-email" class="input" type="email" placeholder="Email">
+              <label for="c-email" class="sr">Email</label><input id="c-email" class="input" type="email" placeholder="Email (leave empty to find it with Hunter)">
+              <label for="c-li" class="sr">LinkedIn profile</label><input id="c-li" class="input" type="url" placeholder="LinkedIn profile link (optional)">
               <div><button class="btn">Add contact</button></div>
             </form></details>` : ''}
           ${ed && S.hunterConfigured ? `<div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line2)">
@@ -755,7 +777,7 @@ function wireJob(j) {
   const fc = $('f-contact');
   if (fc) fc.onsubmit = async (e) => {
     e.preventDefault();
-    try { const { job } = await api('POST', `/api/jobs/${j.id}/contacts`, { name: $('c-name').value, role: $('c-role').value, email: $('c-email').value }); replaceJob(job); renderJob(j.id, true); toast('Contact added'); } catch (err) { toast(err.message); }
+    try { const { job } = await api('POST', `/api/jobs/${j.id}/contacts`, { name: $('c-name').value, role: $('c-role').value, email: $('c-email').value, linkedin: $('c-li').value }); replaceJob(job); renderJob(j.id, true); toast('Contact added'); } catch (err) { toast(err.message); }
   };
   document.querySelectorAll('[data-delcontact]').forEach((b) => {
     b.onclick = async () => {

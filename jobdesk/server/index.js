@@ -16,6 +16,7 @@ import {
 import * as hunter from './hunter.js';
 import { fetchJobMeta } from './fetchMeta.js';
 import { now, str, isEmail, addActivity } from './util.js';
+import { linkedinUrl } from './jobs.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -191,7 +192,7 @@ app.post('/api/jobs/:id/contacts', requireRole('edit'), (req, res) => {
   const name = str(req.body?.name, 120); const email = str(req.body?.email, 200).toLowerCase();
   if (!name && !email) return res.status(400).json({ error: 'Add a name or an email.' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'That email does not look right.' });
-  j.contacts.push({ name, role: str(req.body?.role, 120), email, confidence: null, verify: null, source: 'manual' });
+  j.contacts.push({ name, role: str(req.body?.role, 120), email, confidence: null, verify: null, source: 'manual', emailSource: email ? 'manual' : null, linkedin: linkedinUrl(req.body?.linkedin) });
   addActivity(j, `Contact added: ${name || email}`);
   markDirty();
   res.json({ job: j });
@@ -328,6 +329,7 @@ app.patch('/api/jobs/:id/contacts/:idx', requireRole('edit'), (req, res) => {
   }
   if ('name' in (req.body || {})) c.name = str(req.body.name, 120);
   if ('role' in (req.body || {})) c.role = str(req.body.role, 120);
+  if ('linkedin' in (req.body || {})) c.linkedin = linkedinUrl(req.body.linkedin);
   markDirty();
   res.json({ job: j });
 });

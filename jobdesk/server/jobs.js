@@ -22,8 +22,18 @@ function cleanContact(c) {
     verify: str(c.verify || c.verification?.status || '', 30) || null,
     source: str(c.source || 'pipeline', 30),
     emailSource: emailSourceOf(c, email),
+    linkedin: linkedinUrl(c.linkedin || c.linkedinUrl || c.linkedin_url || c.profile),
     draft: cleanDraft(c.draft || c.email_draft || c.emailDraft)
   };
+}
+
+export function linkedinUrl(v) {
+  const t = str(v, 300);
+  if (!t) return '';
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t);
+    return /(^|\.)linkedin\.com$/i.test(u.hostname) ? u.href : '';
+  } catch { return ''; }
 }
 
 // Where an email came from: hunter | website | guessed | manual. Gemini is asked to say 'guessed' honestly.

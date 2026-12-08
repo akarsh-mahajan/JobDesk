@@ -17,7 +17,7 @@ USING JOB DESK (my job tracker, connected as an app):
    - title, company, location, url (the direct posting link), source (Greenhouse, Lever, LinkedIn, company site…)
    - domain (company website, like acme.com)
    - description: the pay range you found and one line about the role
-   - contacts: for each person: name, role, email, emailSource, confidence (Hunter's score), and
+   - contacts: for each person: name, role, linkedin (their profile link, if found), email, emailSource, confidence (Hunter's score), and
      draft: { subject, body } with the email you wrote for that person.
      emailSource must be honest: "hunter" only if the Hunter tool returned that email, "website" if it was published
      online, "guessed" if you built it from a name pattern. If Hunter isn't working, leave email empty: Job Desk can

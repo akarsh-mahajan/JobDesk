@@ -164,3 +164,6 @@ td { padding: 10px 8px 10px 0; border-top: 1px solid var(--line2); }
   .actions { justify-content: flex-start; }
   .menu { left: 0; right: auto; }
 }
+
+.li { display: inline-flex; align-items: center; gap: 3px; color: #0A66C2; font-size: 12px; font-weight: 500; text-decoration: none; }
+.li:hover { color: #004182; text-decoration: underline; }
